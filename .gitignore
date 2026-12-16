@@ -1,0 +1,13 @@
+# 本地数据与缓存（含访问码哈希、个人关注列表，不要提交）
+webapp/data/
+config.json
+state.json
+
+# 自动生成的名单缓存
+roster.json
+webapp/roster.json
+
+# 日志与缓存
+*.log
+__pycache__/
+*.pyc
