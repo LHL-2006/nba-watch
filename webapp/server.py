@@ -4,14 +4,17 @@
 NBA Watch 网页版服务端：后台 24 小时监控 NBA 比赛，通过网页看板和推送渠道通知关注球员的场上事件。
 
 运行：  PORT=8000 python server.py
-初始化设置访问码：  python server.py --set-pin 你的访问码
+可选：设置访问码后，修改设置需要先输入访问码；不设置则所有人都可以直接修改。
+      python server.py --set-pin 你的访问码     python server.py --clear-pin
 """
+import base64
 import datetime as dt
 import hashlib
 import json
 import logging
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -19,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import nba_watch as nw
+import players_db as pdb
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -26,8 +30,13 @@ SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 STATE_PATH = os.path.join(DATA_DIR, "state.json")
 EVENTS_PATH = os.path.join(DATA_DIR, "events.json")
 INDEX_PATH = os.path.join(BASE_DIR, "static", "index.html")
+BG_DIR = os.path.join(BASE_DIR, "static", "bg")           # 内置背景图库
+UPLOAD_DIR = os.path.join(DATA_DIR, "backgrounds")        # 用户上传的背景
 MAX_EVENTS = 300
+MAX_UPLOAD = 4 * 1024 * 1024
 MASK = "********"
+FILE_RE = re.compile(r"[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|gif)$")
+SYNC_INTERVAL = 3600  # 每小时检查一次球员库是否过期（过期则后台同步）
 
 log = logging.getLogger("nba_watch.web")
 
@@ -69,16 +78,34 @@ def unmask_secrets(new_notify, old_notify):
             new_notify[sec][field] = (old_notify.get(sec) or {}).get(field, "")
 
 
+def default_appearance():
+    return {"type": "logo", "value": ""}  # 默认：NBA 标志水印
+
+
+def clean_appearance(raw):
+    """校验外观设置；不合法的值一律回到默认背景。"""
+    t = (raw or {}).get("type")
+    v = str((raw or {}).get("value") or "").strip()
+    if t == "gallery" and FILE_RE.fullmatch(v) and os.path.isfile(os.path.join(BG_DIR, v)):
+        return {"type": t, "value": v}
+    if t == "upload" and FILE_RE.fullmatch(v) and os.path.isfile(os.path.join(UPLOAD_DIR, v)):
+        return {"type": t, "value": v}
+    if t == "color" and re.fullmatch(r"#[0-9a-fA-F]{6}", v):
+        return {"type": t, "value": v.lower()}
+    return default_appearance()
+
+
 def default_settings():
     s = {k: json.loads(json.dumps(v)) for k, v in nw.DEFAULT_CONFIG.items() if not k.startswith("_")}
     s["notify"]["toast"] = False
+    s["appearance"] = default_appearance()
     return s
 
 
 def clean_settings(raw, base):
     """校验并整理外部提交的设置。"""
     s = json.loads(json.dumps(base))
-    s["poll_interval"] = max(8, min(120, int(raw.get("poll_interval", s["poll_interval"]))))
+    s["poll_interval"] = max(8, min(120, int(raw.get("poll_interval", s["poll_interval"]) or 20)))
     s["scoreboard_interval"] = max(30, min(600, int(raw.get("scoreboard_interval", s["scoreboard_interval"]))))
     s["teams"] = [str(t).strip().upper() for t in raw.get("teams", []) if str(t).strip()][:10]
     ok = valid_events()
@@ -120,21 +147,30 @@ def clean_settings(raw, base):
     notify["toast"] = False
     unmask_secrets(notify, s["notify"])
     s["notify"] = notify
+    s["appearance"] = clean_appearance(raw.get("appearance"))
     return s
+
+
+def avatar_of(entry):
+    """关注球员记录 -> 头像地址（NBA 官方头像，找不到时用 ESPN 头像）。"""
+    p = (entry.get("id") and pdb.get_by_espn(entry["id"])) or pdb.get_by_name(entry.get("name", ""))
+    if not p:
+        return {"avatar_url": "", "avatar_fallback": ""}
+    return {"avatar_url": p.get("avatar_url") or "", "avatar_fallback": p.get("avatar_fallback") or ""}
 
 
 class Store:
     def __init__(self):
         os.makedirs(DATA_DIR, exist_ok=True)
+        os.makedirs(UPLOAD_DIR, exist_ok=True)
         self.lock = threading.RLock()
         self.persistent = True
         self.settings = self._load(SETTINGS_PATH, default_settings())
-        if not (self.settings.get("pin") or {}).get("hash"):
-            env = os.environ.get("NBAWATCH_PIN", "")
-            if env:
-                self._set_pin(env)
-            else:
-                self._save(SETTINGS_PATH, self.settings)
+        if "appearance" not in self.settings:
+            self.settings["appearance"] = default_appearance()
+        if os.environ.get("NBAWATCH_PIN"):
+            self._set_pin(os.environ["NBAWATCH_PIN"])
+        self._save(SETTINGS_PATH, self.settings)
         self.state = self._load(STATE_PATH, {})
         self.events = self._load(EVENTS_PATH, [])
 
@@ -165,6 +201,9 @@ class Store:
         self.settings["pin"] = {"salt": salt, "hash": pin_hash(pin, salt)}
         self._save(SETTINGS_PATH, self.settings)
 
+    def pin_required(self):
+        return bool((self.settings.get("pin") or {}).get("hash"))
+
     def pin_ok(self, pin):
         p = self.settings.get("pin") or {}
         return bool(pin) and p.get("hash") == pin_hash(pin, p.get("salt", ""))
@@ -178,8 +217,13 @@ class Store:
             self._save(SETTINGS_PATH, s)
 
     def change_pin(self, pin):
+        """设置新访问码；传空字符串表示取消访问码。"""
         with self.lock:
-            self._set_pin(pin)
+            if pin:
+                self._set_pin(pin)
+            else:
+                self.settings.pop("pin", None)
+                self._save(SETTINGS_PATH, self.settings)
 
     def save_state(self, state):
         with self.lock:
@@ -221,16 +265,50 @@ class Hub:
                 pass
 
 
+class Syncer:
+    """球员数据库同步：手动触发或数据过期时在后台运行，同一时间只跑一个。"""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.state = {"running": False, "last": None}
+
+    def start(self, manual=False):
+        with self.lock:
+            if self.state["running"]:
+                return False
+            self.state["running"] = True
+            self.state["manual"] = manual
+        threading.Thread(target=self._run, daemon=True, name="players-sync").start()
+        return True
+
+    def _run(self):
+        try:
+            report = pdb.sync_now()
+            log.info("球员数据库同步完成：%s", json.dumps(report, ensure_ascii=False))
+        except Exception as e:  # noqa: BLE001
+            report = {"time": now_bj().isoformat(timespec="seconds"), "errors": [f"同步异常：{e}"]}
+            pdb.log_sync(report)
+            log.warning("球员数据库同步失败: %s", e)
+        with self.lock:
+            self.state.update(running=False, last=report)
+
+    def info(self):
+        with self.lock:
+            st = dict(self.state)
+        return dict(pdb.sync_info(), running=st["running"], last=st["last"])
+
+
 class Monitor(threading.Thread):
-    def __init__(self, store, hub):
+    def __init__(self, store, hub, syncer):
         super().__init__(daemon=True, name="monitor")
-        self.store, self.hub = store, hub
+        self.store, self.hub, self.syncer = store, hub, syncer
         self.notifier = nw.Notifier(store.settings)
         self.watchers = nw.load_watchers(store.settings)
         self.games = {}
         self.started = time.time()
         self.last_tick = 0
         self.last_sb = 0
+        self.last_sync_check = 0
         self.last_error = None
         self.espn_ok = None
         self.idle_log = 0
@@ -315,11 +393,14 @@ class Monitor(threading.Thread):
                     if ev == "points" and int(p.get("scoreValue") or 0) < w.min_points:
                         continue
                     score, clk = nw.context_of(p, g)
+                    rec = pdb.get_by_espn(aid)
                     self._emit({
                         "id": f"{p['id']}-{aid}-{ev}", "ts": now_bj().isoformat(), "kind": "event",
                         "player": w.display(names.get(aid)), "ev": ev, "label": label,
                         "game": g.title, "game_id": g.id, "score": score, "clock": clk,
                         "text": p.get("text", ""),
+                        "avatar_url": rec.get("avatar_url", "") if rec else "",
+                        "avatar_fallback": rec.get("avatar_fallback", "") if rec else "",
                         "title": f"🏀 {w.display(names.get(aid))} {label}",
                         "body": f"{score}　{clk}\n{p.get('text', '')}",
                     })
@@ -338,6 +419,10 @@ class Monitor(threading.Thread):
                 self.espn_ok = False
                 self.last_error = f"赛程获取失败: {e}"
                 log.warning("%s", self.last_error)
+            if now - self.last_sync_check >= SYNC_INTERVAL:
+                self.last_sync_check = now
+                if pdb.stale():
+                    self.syncer.start()
             for g in list(self.games.values()):
                 if g.state != "in" or not self._wanted(g):
                     continue
@@ -370,8 +455,33 @@ class Monitor(threading.Thread):
         return games, ({"time": nw.fmt_bj(nxt.date), "title": nxt.title} if nxt else None)
 
 
+LIST_FIELDS = ("player_id", "espn_id", "name_en", "name_cn", "team_abbreviation", "team_name_cn", "team_name_en",
+               "jersey_number", "position", "is_active", "avatar_url", "avatar_fallback", "pending")
+
+
+def brief(p):
+    row = {k: p.get(k, "") for k in LIST_FIELDS}
+    row["key"] = pdb.key_of(p)
+    return row
+
+
+def gallery():
+    try:
+        with open(os.path.join(BG_DIR, "gallery.json"), "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def uploads():
+    try:
+        return sorted(f for f in os.listdir(UPLOAD_DIR) if FILE_RE.fullmatch(f))
+    except OSError:
+        return []
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "NBAWatch/1.0"
+    server_version = "NBAWatch/1.1"
 
     def log_message(self, fmt, *args):  # 访问日志太吵，只记录错误
         pass
@@ -403,8 +513,22 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code, obj):
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
+    def _file(self, path):
+        ext = os.path.splitext(path)[1].lower()
+        ctype = {".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                 ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml"}[ext]
+        with open(path, "rb") as f:
+            body = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "max-age=3600")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _need_pin(self):
-        if self.store.pin_ok(self._pin()):
+        """设置了访问码时才校验；没有设置则直接放行。"""
+        if not self.store.pin_required() or self.store.pin_ok(self._pin()):
             return True
         time.sleep(0.4)
         self._json(401, {"error": "访问码不正确"})
@@ -412,30 +536,38 @@ class Handler(BaseHTTPRequestHandler):
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 1_000_000:
+        if n > 8_000_000:
             raise ValueError("请求过大")
         return json.loads(self.rfile.read(n) or b"{}")
 
     def _public_settings(self):
         s = self.store.settings
-        return {"players": s["players"], "teams": s["teams"], "default_events": s["default_events"],
+        players = []
+        for p in s["players"]:
+            players.append(dict(p, **avatar_of(p)))
+        return {"players": players, "teams": s["teams"], "default_events": s["default_events"],
                 "poll_interval": s["poll_interval"], "scoreboard_interval": s["scoreboard_interval"],
                 "notify_game_start": s["notify_game_start"], "notify_game_end": s["notify_game_end"],
-                "notify": mask_secrets(s["notify"])}
+                "notify": mask_secrets(s["notify"]), "appearance": s.get("appearance") or default_appearance(),
+                "pin_set": self.store.pin_required()}
 
     def _state(self):
         games, nxt = self.monitor.snapshot()
         s = self.store.settings
+        players = []
+        for p, w in self._player_pairs(s):
+            players.append({"name": p["name"], "display": w.display(), "events": sorted(w.events),
+                            "min_points": w.min_points, **avatar_of(p)})
         return {
             "status": {"started_at": now_bj().strftime("%m-%d %H:%M"), "last_tick": self.monitor.last_tick,
                        "last_error": self.monitor.last_error, "espn_ok": self.monitor.espn_ok,
                        "persistent": self.store.persistent, "next_game": nxt},
             "games": games,
-            "players": [{"name": p["name"], "display": w.display(), "events": sorted(w.events),
-                         "min_points": w.min_points} for p, w in self._player_pairs(s)],
+            "players": players,
             "events": list(reversed(self.store.events[-100:])),
             "events_cn": nw.EVENT_CN,
-            "pin_set": bool((s.get("pin") or {}).get("hash")),
+            "appearance": s.get("appearance") or default_appearance(),
+            "pin_set": self.store.pin_required(),
         }
 
     def _player_pairs(self, settings):
@@ -452,8 +584,21 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(url.query)
         try:
             if url.path in ("/", "/index.html"):
-                with open(INDEX_PATH, "rb") as f:
-                    self._send(200, f.read(), "text/html; charset=utf-8")
+                self._file(INDEX_PATH)
+            elif url.path == "/avatar.svg":
+                self._file(os.path.join(BASE_DIR, "static", "avatar.svg"))
+            elif url.path.startswith("/bg/"):
+                name = url.path[4:]
+                if FILE_RE.fullmatch(name) and os.path.isfile(os.path.join(BG_DIR, name)):
+                    self._file(os.path.join(BG_DIR, name))
+                else:
+                    self._json(404, {"error": "not found"})
+            elif url.path.startswith("/uploads/"):
+                name = url.path[9:]
+                if FILE_RE.fullmatch(name) and os.path.isfile(os.path.join(UPLOAD_DIR, name)):
+                    self._file(os.path.join(UPLOAD_DIR, name))
+                else:
+                    self._json(404, {"error": "not found"})
             elif url.path == "/healthz":
                 self._json(200, {"ok": True})
             elif url.path == "/api/state":
@@ -471,7 +616,9 @@ class Handler(BaseHTTPRequestHandler):
                 for tid in court:
                     ids = sorted(court.get(tid, set()), key=lambda x: names.get(x, x))
                     sides.append({"team": nw.team_of(s, tid), "players": [
-                        {"name": nw.cn_of(names.get(a, "")) or names.get(a, a),
+                        {"name": nw.cn_of(names.get(a, "")) or names.get(a, a), "espn_id": a,
+                         "avatar_url": (pdb.get_by_espn(a) or {}).get("avatar_url", ""),
+                         "avatar_fallback": (pdb.get_by_espn(a) or {}).get("avatar_fallback", ""),
                          "watched": any(w.match(a, names.get(a, "")) for w in watchers)} for a in ids]})
                 self._json(200, {"game": g.title, "detail": g.detail, "score": f"{g.away_score}-{g.home_score}",
                                  "sides": sides})
@@ -479,8 +626,31 @@ class Handler(BaseHTTPRequestHandler):
                 kw = (q.get("q") or [""])[0].strip()
                 rows = []
                 for r in nw.search_players(kw) if kw else []:
-                    rows.append(dict(r, team=nw.team_cn(r.get("team", "")) or r.get("team", "")))
+                    rec = pdb.get_by_espn(r.get("id") or "") or pdb.get_by_name(r.get("name", ""))
+                    rows.append(dict(r, team=nw.team_cn(r.get("team", "")) or r.get("team", ""),
+                                     avatar_url=(rec or {}).get("avatar_url", ""), avatar_fallback=(rec or {}).get("avatar_fallback", "")))
                 self._json(200, {"rows": rows})
+            elif url.path == "/api/players":
+                data = pdb.search((q.get("q") or [""])[0], (q.get("team") or [""])[0],
+                                  include_retired=(q.get("retired") or ["0"])[0] == "1",
+                                  page=int((q.get("page") or ["1"])[0] or 1), size=int((q.get("size") or ["60"])[0] or 60))
+                data["players"] = [brief(p) for p in data["players"]]
+                self._json(200, data)
+            elif url.path == "/api/players/status":
+                self._json(200, self.server.syncer.info())
+            elif url.path.startswith("/api/players/"):
+                key = url.path.rsplit("/", 1)[1]
+                p = pdb.get(key) or (pdb.get_by_espn(key[1:]) if key.startswith("e") else None)
+                if not p:
+                    self._json(404, {"error": "没有找到这名球员"})
+                else:
+                    watched = any(pp["id"] == p.get("espn_id") or pp["name"].lower() == p["name_en"].lower()
+                                  for pp in self.store.settings["players"])
+                    self._json(200, dict(brief(p), watched=watched, **{k: p.get(k, "") for k in (
+                        "team_id", "is_active", "year_first", "year_last", "height", "weight", "birth_date",
+                        "country", "avatar_url_hd", "updated_at")}))
+            elif url.path == "/api/backgrounds":
+                self._json(200, {"gallery": gallery(), "uploads": uploads()})
             elif url.path == "/api/settings":
                 if self._need_pin():
                     self._json(200, self._public_settings())
@@ -522,21 +692,33 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         url = urlparse(self.path)
         try:
+            body = self._body()
             if not self._need_pin():
                 return
-            body = self._body()
             if url.path in ("/api/settings", "/api/import"):
                 self.store.update_settings(body)
                 self.monitor.reload()
                 self.server.hub.publish("settings", None)
                 self._json(200, {"ok": True, "settings": self._public_settings()})
+            elif url.path == "/api/appearance":
+                self.store.update_settings(dict(self.store.settings, appearance=body))
+                self.server.hub.publish("appearance", self.store.settings.get("appearance"))
+                self._json(200, {"ok": True, "appearance": self.store.settings.get("appearance")})
             elif url.path == "/api/pin":
                 pin = str(body.get("pin", "")).strip()
-                if len(pin) < 4:
+                if pin and len(pin) < 4:
                     self._json(400, {"error": "访问码至少 4 位"})
                 else:
                     self.store.change_pin(pin)
-                    self._json(200, {"ok": True})
+                    self._json(200, {"ok": True, "pin_set": bool(pin)})
+            elif url.path == "/api/upload-bg":
+                try:
+                    self._upload_bg(body)
+                except ValueError as e:
+                    self._json(400, {"error": str(e)})
+            elif url.path == "/api/players/sync":
+                started = self.server.syncer.start(manual=True)
+                self._json(200, {"ok": True, "started": started, "running": True})
             elif url.path == "/api/test-push":
                 self.monitor.notifier._send("🏀 NBA Watch", "推送测试成功。关注的球员有动作时会这样通知你。")
                 self._json(200, {"ok": True})
@@ -548,23 +730,52 @@ class Handler(BaseHTTPRequestHandler):
             log.warning("POST %s 失败: %s", url.path, e)
             self._json(500, {"error": str(e)})
 
+    def _upload_bg(self, body):
+        """保存自定义背景：{name, data(base64)}。只接受图片，最多 4MB。"""
+        name = os.path.basename(str(body.get("name") or ""))
+        if not re.search(r"\.(jpg|jpeg|png|webp|gif)$", name, re.I):
+            raise ValueError("只支持 jpg / png / webp / gif 图片")
+        try:
+            raw = base64.b64decode(body.get("data") or "", validate=True)
+        except Exception:  # noqa: BLE001
+            raise ValueError("图片数据无法识别")
+        if len(raw) > MAX_UPLOAD:
+            raise ValueError("图片不能超过 4MB")
+        kind = ("jpg" if raw[:3] == b"\xff\xd8\xff" else "png" if raw[:8] == b"\x89PNG\r\n\x1a\n"
+                else "webp" if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" else "gif" if raw[:4] in (b"GIF8",)
+                else "")
+        if not kind:
+            raise ValueError("文件内容不是图片")
+        safe = re.sub(r"[^A-Za-z0-9_-]+", "-", os.path.splitext(name)[0]).strip("-")[:40] or "bg"
+        fname = f"{safe}-{int(time.time())}.{kind}"
+        with open(os.path.join(UPLOAD_DIR, fname), "wb") as f:
+            f.write(raw)
+        self._json(200, {"ok": True, "value": fname})
+
 
 def main():
     setup_logging()
     port = int(os.environ.get("PORT", "8000"))
-    if "--set-pin" in sys.argv:
+    if "--set-pin" in sys.argv or "--clear-pin" in sys.argv:
         store = Store()
-        pin = sys.argv[sys.argv.index("--set-pin") + 1]
-        store.change_pin(pin)
-        print("访问码已保存")
+        if "--set-pin" in sys.argv:
+            store.change_pin(sys.argv[sys.argv.index("--set-pin") + 1])
+            print("访问码已保存")
+        else:
+            store.change_pin("")
+            print("访问码已取消")
         return
     store = Store()
     hub = Hub()
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     server.store, server.hub = store, hub
-    server.monitor = Monitor(store, hub)
+    server.syncer = Syncer()
+    server.monitor = Monitor(store, hub, server.syncer)
     server.monitor.start()
-    log.info("NBA Watch 网页版已启动，端口 %s，设置%s持久化", port, "已" if store.persistent else "未")
+    if pdb.stale():
+        server.syncer.start()
+    log.info("NBA Watch 网页版已启动，端口 %s，设置%s持久化，访问码%s", port, "已" if store.persistent else "未",
+             "已启用" if store.pin_required() else "未启用（全部功能开放）")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

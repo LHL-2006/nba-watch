@@ -7,29 +7,43 @@
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 <style>
   :root {
-    --bg: #0f1115; --card: #171a21; --card2: #1e222b; --line: #2a2f3a; --text: #e6e8ec;
+    --bg: #0f1115; --card: rgba(23,26,33,.92); --card2: rgba(30,34,43,.95); --line: #2a2f3a; --text: #e6e8ec;
     --muted: #8b93a3; --accent: #f97316; --accent2: #ffb066; --live: #ef4444; --ok: #22c55e; --warn: #f59e0b;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { min-height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
-  header.top { display: flex; align-items: center; gap: 16px; padding: 14px 22px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: rgba(15,17,21,.92); backdrop-filter: blur(8px); z-index: 5; }
+  #bgLayer { position: fixed; inset: 0; z-index: -2; background: var(--bg) center / cover no-repeat; pointer-events: none; }
+  #bgOverlay { position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: linear-gradient(rgba(15,17,21,.72), rgba(15,17,21,.86)); }
+  body[data-bg="color"] #bgOverlay { background: linear-gradient(rgba(10,12,16,.5), rgba(10,12,16,.72)); }
+  body[data-bg="logo"] #bgLayer::after { content: ""; position: absolute; inset: 0;
+    background: url("/bg/nba-logo.png") center / 72vmin no-repeat; opacity: .12; }
+  header.top { display: flex; align-items: center; gap: 14px; padding: 12px 22px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: rgba(15,17,21,.86); backdrop-filter: blur(10px); z-index: 5; }
   .brand { font-size: 18px; font-weight: 700; white-space: nowrap; }
   .brand .sub { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 10px; }
+  nav.tabs { display: flex; gap: 4px; }
+  nav.tabs button { background: transparent; border-color: transparent; color: var(--muted); font-weight: 600; }
+  nav.tabs button.on { color: var(--text); border-color: var(--accent); background: rgba(249,115,22,.12); }
   .status { flex: 1; text-align: right; color: var(--muted); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 6px; }
   .status .dot.bad { background: var(--warn); }
   button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--card2); color: var(--text); padding: 7px 14px; }
   button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   button.ghost { background: transparent; }
   button.small { padding: 4px 10px; font-size: 13px; }
-  button.link { background: none; border: none; color: var(--accent2); padding: 0 4px; }
-  input, select, textarea { font: inherit; color: var(--text); background: #0d0f13; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  input, select, textarea { font: inherit; color: var(--text); background: rgba(13,15,19,.85); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
-  main.layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 18px; padding: 18px 22px 40px; max-width: 1280px; margin: 0 auto; }
-  @media (max-width: 900px) { main.layout { grid-template-columns: 1fr; } .brand .sub { display: none; } }
+  input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; }
+  input[type="color"] { padding: 2px; width: 44px; height: 32px; }
+  main.layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); gap: 18px; padding: 18px 22px 40px; max-width: 1360px; margin: 0 auto; }
+  main.wide { padding: 18px 22px 40px; max-width: 1360px; margin: 0 auto; }
+  @media (max-width: 1000px) { main.layout { grid-template-columns: 1fr; } .brand .sub, .status { display: none; } }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 18px; }
-  .card-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .card-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
   .card-head h2 { margin: 0; font-size: 16px; }
   .hint { color: var(--muted); font-size: 13px; }
   .tip { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
@@ -44,47 +58,96 @@
   .badge.post { color: var(--muted); }
   .badge.watch { background: rgba(249,115,22,.15); color: var(--accent2); }
   .court { margin-top: 12px; background: var(--card2); border-radius: 10px; padding: 12px 14px; }
-  .court .side { margin: 6px 0; }
+  .court .side { margin: 6px 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   .court .side b { color: var(--accent2); margin-right: 8px; }
-  .court .p { display: inline-block; margin: 2px 6px 2px 0; padding: 2px 8px; border-radius: 6px; background: #12151b; }
-  .court .p.w { color: var(--accent2); font-weight: 600; }
-  .feed { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow-y: auto; }
-  .feed-item { background: var(--card2); border-left: 3px solid var(--accent); border-radius: 10px; padding: 10px 14px; animation: slide .25s ease; }
+  .court .p { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 3px; border-radius: 999px; background: rgba(18,21,27,.8); }
+  .court .p.w { color: var(--accent2); font-weight: 600; box-shadow: 0 0 0 1px rgba(249,115,22,.45); }
+  .av { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; object-position: center 18%; background: #1e222b; flex: none; display: inline-block; }
+  .av.sm { width: 26px; height: 26px; } .av.lg { width: 72px; height: 72px; }
+  .feed { display: flex; flex-direction: column; gap: 10px; max-height: 72vh; overflow-y: auto; }
+  .feed-item { background: var(--card2); border-left: 3px solid var(--accent); border-radius: 10px; padding: 10px 14px; animation: slide .25s ease; display: flex; gap: 12px; align-items: flex-start; }
   .feed-item.game { border-left-color: var(--live); }
   @keyframes slide { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  .fi-body { flex: 1; min-width: 0; }
   .fi-top { display: flex; justify-content: space-between; gap: 10px; }
   .fi-title { font-weight: 700; }
   .fi-time { color: var(--muted); font-size: 12px; white-space: nowrap; }
   .fi-score { color: var(--accent2); font-size: 14px; margin-top: 2px; }
   .fi-text { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .players { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { background: var(--card2); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 14px; }
-  .chip span { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; background: var(--card2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px 4px 4px; font-size: 14px; }
+  .chip span { color: var(--muted); font-size: 12px; }
   .field { margin: 10px 0; }
   .field label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
   .field input, .field select { width: 100%; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .prow { background: var(--card2); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
-  .prow .pname { font-weight: 600; }
+  .prow .pname { font-weight: 600; flex: 1; min-width: 150px; }
+  .prow .alias { flex: 1; min-width: 140px; }
   .checks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .checks label { font-size: 13px; background: #12151b; padding: 2px 8px; border-radius: 6px; color: var(--muted); cursor: pointer; }
+  .checks label { font-size: 13px; background: rgba(18,21,27,.8); padding: 2px 8px; border-radius: 6px; color: var(--muted); cursor: pointer; }
   .checks input { margin-right: 4px; }
-  .results { margin: 6px 0; }
+  .checks label.on { color: var(--accent2); box-shadow: inset 0 0 0 1px rgba(249,115,22,.5); }
+  .results { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .results button { display: inline-flex; align-items: center; gap: 8px; }
   .msg { font-size: 13px; margin-top: 8px; color: var(--ok); }
   .msg.err { color: var(--live); }
-  .ch { border-top: 1px dashed var(--line); padding-top: 10px; margin-top: 10px; }
-  .ch .row { margin: 4px 0; }
-  details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  .stab { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+  .stab button { background: transparent; border-color: transparent; color: var(--muted); padding: 6px 12px; }
+  .stab button.on { color: var(--text); border-color: var(--line); background: rgba(249,115,22,.12); }
+  .spane { display: none; }
+  .spane.on { display: block; }
+  .teamgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 6px; margin: 6px 0 10px; }
+  .teamgrid label { font-size: 13px; background: rgba(18,21,27,.8); padding: 4px 8px; border-radius: 6px; color: var(--muted); cursor: pointer; display: flex; gap: 6px; align-items: center; }
+  .teamgrid label.on { color: var(--accent2); box-shadow: inset 0 0 0 1px rgba(249,115,22,.5); }
+  /* 外观 */
+  .bgopts { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .bgopt { position: relative; border: 2px solid transparent; border-radius: 10px; padding: 0; overflow: hidden; background: rgba(18,21,27,.8); color: var(--text); height: 64px; cursor: pointer; }
+  .bgopt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .bgopt span { position: absolute; left: 0; right: 0; bottom: 0; font-size: 12px; background: rgba(0,0,0,.55); padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bgopt.on { border-color: var(--accent); }
+  .bgopt.solid { display: flex; align-items: center; justify-content: center; font-size: 13px; }
+  /* 球员库 */
+  .lib-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .lib-bar input[type="search"] { flex: 1; min-width: 220px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .pcard { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 10px 10px; text-align: center; cursor: pointer; transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease; }
+  .pcard:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: 0 8px 20px rgba(0,0,0,.35); }
+  .pcard .av { width: 96px; height: 96px; margin: 4px auto 8px; object-fit: contain; background: transparent; }
+  .pcard .n { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pcard .e { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pcard .t { font-size: 13px; margin-top: 4px; color: var(--accent2); }
+  .pager { display: flex; justify-content: center; align-items: center; gap: 12px; margin: 18px 0; color: var(--muted); font-size: 13px; }
+  /* 详情 */
+  .modal { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 18px; }
+  .modal-box { background: #171a21; border: 1px solid var(--line); border-radius: 16px; max-width: 720px; width: 100%; max-height: 92vh; overflow: auto; padding: 20px 22px; position: relative; }
+  .modal-close { position: absolute; right: 12px; top: 12px; }
+  .detail-head { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .detail-head .av { width: 150px; height: 150px; border-radius: 14px; object-fit: contain; background: transparent; }
+  .detail-head h2 { margin: 0; }
+  .detail-head .e { color: var(--muted); }
+  .dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 16px; }
+  .dl div { background: rgba(30,34,43,.8); border-radius: 8px; padding: 8px 10px; }
+  .dl dt { color: var(--muted); font-size: 12px; }
+  .dl dd { margin: 0; font-weight: 600; }
+  .bgbox { height: 120px; border-radius: 10px; border: 1px solid var(--line); margin-bottom: 10px; background: #171a21 center / cover no-repeat; }
+  .logbox { max-height: 180px; overflow: auto; font-size: 12px; color: var(--muted); background: rgba(13,15,19,.7); border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; }
 </style>
 </head>
-<body>
+<body data-bg="logo">
+<div id="bgLayer"></div><div id="bgOverlay"></div>
+
 <header class="top">
   <div class="brand">🏀 <b>NBA Watch</b><span class="sub">只在你关心的时刻提醒你</span></div>
+  <nav class="tabs">
+    <button class="on" data-view="home">看板</button>
+    <button data-view="players">球员库</button>
+  </nav>
   <div class="status" id="status"><span class="dot"></span>连接中…</div>
-  <button class="ghost" id="btnSettings">⚙ 设置</button>
 </header>
 
-<main class="layout">
+<!-- ================= 看板（首页）：监控 + 关注球员 + 全部设置 ================= -->
+<main class="layout" id="viewHome">
   <section>
     <div class="card">
       <div class="card-head"><h2>今日比赛</h2><span class="hint" id="nextGame"></span></div>
@@ -99,51 +162,109 @@
 
   <aside>
     <div class="card">
-      <div class="card-head"><h2>关注的球员</h2></div>
+      <div class="card-head"><h2>关注的球员</h2><span class="hint" id="playersCount"></span></div>
       <div id="players" class="players"></div>
       <p class="tip" id="playersTip"></p>
     </div>
-    <div class="card" id="settingsCard" hidden>
-      <div id="pinGate">
+
+    <div class="card" id="settingsCard">
+      <div id="pinGate" hidden>
         <div class="card-head"><h2>设置</h2><span class="hint">需要访问码</span></div>
         <div class="row"><input id="pinInput" type="password" placeholder="访问码" style="flex:1" autocomplete="off"><button class="primary" id="btnUnlock">解锁</button></div>
         <p class="msg" id="pinMsg"></p>
       </div>
-      <div id="settingsForm" hidden>
-        <div class="card-head"><h2>关注的球员</h2><button class="small ghost" id="btnLock" style="margin-left:auto">锁定</button></div>
-        <div id="playerRows"></div>
-        <div class="row"><input id="searchInput" placeholder="搜索球员，如 东契奇 / Curry" style="flex:1"><button class="small" id="btnSearch">搜索</button></div>
-        <div class="results" id="searchResults"></div>
+      <div id="settingsForm">
+        <div class="card-head"><h2>设置</h2><span class="hint">修改后点击“保存设置”立即生效</span></div>
+        <div class="stab" id="stabs">
+          <button class="on" data-pane="watch">关注球员</button>
+          <button data-pane="game">比赛与提醒</button>
+          <button data-pane="push">手机推送</button>
+          <button data-pane="look">外观</button>
+          <button data-pane="data">数据</button>
+        </div>
 
-        <div class="ch"><details><summary>高级选项：球队筛选、轮询频率、比赛开始/结束提醒</summary>
-          <div class="field"><label>只监控这些球队（缩写或中文，逗号分隔，留空=全部）</label><input id="teamsInput" placeholder="LAL, GSW, 湖人"></div>
-          <div class="row"><label class="hint">数据刷新间隔</label><input id="pollInput" type="number" min="8" max="120" style="width:90px"> 秒
-            <label class="hint" style="margin-left:12px"><input type="checkbox" id="optStart"> 比赛开始提醒</label>
-            <label class="hint"><input type="checkbox" id="optEnd"> 比赛结束提醒</label></div>
-        </details></div>
+        <div class="spane on" data-pane="watch">
+          <p class="tip" style="margin:0 0 8px">最多关注 30 人。中文名或英文名都可以搜索，每人可设 5 个中文别名（通知里优先显示中文名）、单独选择事件、设置最小得分分值。</p>
+          <div id="playerRows"></div>
+          <div class="row"><input id="searchInput" placeholder="搜索球员，如 东契奇 / Curry" style="flex:1"><button class="small" id="btnSearch">搜索</button></div>
+          <div class="results" id="searchResults"></div>
+        </div>
 
-        <div class="ch"><details><summary>推送到手机（微信 / iOS / 机器人 / 邮件）</summary>
-          <p class="tip" style="margin-top:0">网页关闭后靠这些渠道收到提醒。密钥只保存在服务端，保存后不再回显。</p>
+        <div class="spane" data-pane="game">
+          <div class="field"><label>球队筛选：只监控这些球队的比赛（最多 10 支，不选 = 全部）</label><div class="teamgrid" id="teamGrid"></div></div>
+          <div class="field"><label>轮询频率：多久检查一次比赛实录（8 到 120 秒，默认 20 秒）</label>
+            <div class="row"><input id="pollInput" type="number" min="8" max="120" step="1" style="width:100px"> 秒 <span class="hint" id="pollHint"></span></div></div>
+          <div class="row" style="margin-top:10px">
+            <label class="hint"><input type="checkbox" id="optStart"> 比赛开始提醒</label>
+            <label class="hint"><input type="checkbox" id="optEnd"> 比赛结束提醒</label>
+          </div>
+        </div>
+
+        <div class="spane" data-pane="push">
+          <p class="tip" style="margin-top:0">网页关闭后靠这些渠道收到提醒，可以同时开启多个。密钥只保存在服务端，保存后不再回显。</p>
           <div id="channels"></div>
           <button class="small" id="btnTest">发送测试通知</button>
-        </details></div>
+        </div>
 
-        <div class="row" style="margin-top:14px"><button class="primary" id="btnSave">保存设置</button><button id="btnExport">导出配置</button></div>
-        <div class="row" style="margin-top:8px"><input id="pinNew" type="password" placeholder="新的访问码（至少 4 位）" style="flex:1"><button class="small" id="btnPin">修改访问码</button></div>
-        <details style="margin-top:10px"><summary>导入配置（重新发布后可粘贴之前导出的内容恢复）</summary>
-          <div class="row" style="margin-top:8px"><textarea id="importText" rows="4" style="flex:1" placeholder='粘贴导出的 JSON'></textarea><button class="small" id="btnImport">导入</button></div>
-        </details>
+        <div class="spane" data-pane="look">
+          <div class="bgbox" id="bgPreview"></div>
+          <div class="field"><label>背景</label><div class="bgopts" id="bgOptions"></div></div>
+          <div class="row"><input type="color" id="colorInput" value="#1d4ed8"><input id="colorText" value="#1d4ed8" style="width:110px" placeholder="#1d4ed8"><button class="small" id="btnColor">使用这个颜色</button></div>
+          <div class="row" style="margin-top:10px"><label class="hint">上传自定义背景（jpg / png / webp / gif，不超过 4MB）</label><input type="file" id="fileInput" accept="image/*" style="padding:4px"></div>
+          <p class="msg" id="bgMsg"></p>
+        </div>
+
+        <div class="spane" data-pane="data">
+          <div class="card-head" style="margin-bottom:6px"><b>球员数据库</b><button class="small" id="btnSync" style="margin-left:auto">立即同步</button></div>
+          <div class="hint" id="dbInfo">读取中…</div>
+          <details style="margin-top:8px"><summary>同步记录（成功与失败都会记录）</summary><div class="logbox" id="syncLog" style="margin-top:6px"></div></details>
+          <div class="ch" style="border-top:1px dashed var(--line); padding-top:12px; margin-top:12px">
+            <div class="row"><button class="primary" id="btnSave">保存设置</button><button id="btnExport">导出配置</button></div>
+            <details style="margin-top:10px"><summary>导入配置（重新发布后可粘贴之前导出的内容恢复）</summary>
+              <div class="row" style="margin-top:8px"><textarea id="importText" rows="4" style="flex:1" placeholder="粘贴导出的 JSON"></textarea><button class="small" id="btnImport">导入</button></div>
+            </details>
+          </div>
+          <div class="ch">
+            <div class="field"><label>访问码（可选）：设置后修改设置需要先输入访问码；留空 = 不需要访问码</label>
+              <div class="row"><input id="pinNew" type="password" placeholder="新的访问码（至少 4 位）" style="flex:1" autocomplete="new-password"><button class="small" id="btnPin">修改访问码</button><button class="small ghost" id="btnPinClear">取消访问码</button></div></div>
+          </div>
+        </div>
         <p class="msg" id="saveMsg"></p>
       </div>
     </div>
   </aside>
 </main>
 
+<!-- ================= 球员库 ================= -->
+<main class="wide" id="viewPlayers" hidden>
+  <div class="lib-bar">
+    <input type="search" id="libQ" placeholder="搜索球员：中文名 / 英文名 / 球队">
+    <select id="libTeam"><option value="">全部球队</option></select>
+    <label class="hint"><input type="checkbox" id="libRetired"> 包含历史球员</label>
+    <span class="hint" id="libCount"></span>
+  </div>
+  <div class="grid" id="libGrid"></div>
+  <div class="pager"><button class="small" id="pgPrev">上一页</button><span id="pgInfo"></span><button class="small" id="pgNext">下一页</button></div>
+</main>
+
+<div class="modal" id="detail" hidden><div class="modal-box" id="detailBox"></div></div>
+
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DEFAULT_AVATAR = '/avatar.svg';
 let PIN = sessionStorage.getItem('nbaPin') || '';
-let state = null, settings = null, EVENTS_CN = {}, seen = new Set(), courtTimer = null, courtGame = null;
+let state = null, settings = null, EVENTS_CN = {}, seen = new Set(), courtTimer = null, courtGame = null, TEAMS = [];
+let lib = { q: '', team: '', retired: false, page: 1, size: 40, pages: 1, total: 0 };
+let bgList = { gallery: [], uploads: [] };
+
+/* 头像：NBA 官方头像 -> ESPN 头像 -> 默认头像。单个头像失败不影响页面。 */
+window.__avErr = img => {
+  const fb = img.dataset.fb;
+  if (fb && img.src !== fb) { img.src = fb; return; }
+  if (!img.src.endsWith(DEFAULT_AVATAR)) img.src = DEFAULT_AVATAR;
+};
+const avImg = (a, cls = '') => `<img class="av ${cls}" loading="lazy" decoding="async" alt="" src="${esc(a.avatar_url || a.avatar_fallback || DEFAULT_AVATAR)}" data-fb="${esc(a.avatar_fallback || '')}" onerror="__avErr(this)">`;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-PIN': PIN, ...(opts.headers || {}) } });
@@ -154,16 +275,76 @@ async function api(path, opts = {}) {
 const hhmm = iso => new Date(iso).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai' });
 const mmss = t => t ? new Date(t * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Shanghai' }) : '—';
 
+/* ---------- 视图切换 ---------- */
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  $('#viewHome').hidden = b.dataset.view !== 'home'; $('#viewPlayers').hidden = b.dataset.view !== 'players';
+  if (b.dataset.view === 'players' && !$('#libGrid').children.length) loadLib();
+});
+
+/* ---------- 外观 ---------- */
+function applyAppearance(ap) {
+  ap = ap || { type: 'logo', value: '' };
+  document.body.dataset.bg = ap.type;
+  const url = ap.type === 'gallery' ? `/bg/${encodeURIComponent(ap.value)}` : ap.type === 'upload' ? `/uploads/${encodeURIComponent(ap.value)}` : '';
+  $('#bgLayer').style.backgroundImage = url ? `url("${url}")` : 'none';
+  document.documentElement.style.setProperty('--bg', ap.type === 'color' ? ap.value : '#0f1115');
+}
+async function setAppearance(ap) {
+  applyAppearance(ap); settings.appearance = ap; renderBgOptions();
+  try { await api('/api/appearance', { method: 'POST', body: JSON.stringify(ap) }); return true; }
+  catch (e) { bgSay(false, e.message); return false; }
+}
+function renderBgOptions() {
+  const cur = settings.appearance || { type: 'logo' };
+  const on = t => `class="bgopt ${t.on ? 'on' : ''} ${t.type === 'color' ? 'solid' : ''}" data-bg="${t.type}" data-val="${esc(t.value)}"`;
+  const items = [{ type: 'logo', value: '', title: 'NBA 标志（默认）', img: '/bg/nba-logo.png' }];
+  bgList.gallery.filter(g => g.file !== 'nba-logo.png').forEach(g => items.push({ type: 'gallery', value: g.file, title: g.title, img: '/bg/' + g.file }));
+  bgList.uploads.forEach(f => items.push({ type: 'upload', value: f, title: '上传：' + f.replace(/-\d+\.\w+$/, ''), img: '/uploads/' + f }));
+  if (cur.type === 'color') items.push({ type: 'color', value: cur.value, title: '纯色 ' + cur.value, color: cur.value });
+  items.forEach(i => i.on = cur.type === i.type && (i.type === 'logo' || cur.value === i.value));
+  $('#bgOptions').innerHTML = items.map(i => `<button ${on(i)} ${i.img ? '' : `style="background:${i.color}"`}>${i.img ? `<img src="${i.img}" alt="" loading="lazy">` : ''}<span>${esc(i.title)}</span></button>`).join('');
+  $('#bgOptions').querySelectorAll('[data-bg]').forEach(b => b.onclick = () => setAppearance({ type: b.dataset.bg, value: b.dataset.val }));
+  const url = cur.type === 'gallery' ? `/bg/${cur.value}` : cur.type === 'upload' ? `/uploads/${cur.value}` : '';
+  const p = $('#bgPreview');
+  p.style.background = cur.type === 'color' ? cur.value : '#0f1115';
+  p.style.backgroundImage = cur.type === 'logo' ? 'url("/bg/nba-logo.png")' : url ? `url("${url}")` : 'none';
+  p.style.backgroundSize = cur.type === 'logo' ? 'contain' : 'cover'; p.style.opacity = '.75';
+}
+function bgSay(ok, text) { const m = $('#bgMsg'); m.textContent = text; m.className = 'msg' + (ok ? '' : ' err'); }
+$('#btnColor').onclick = () => {
+  const c = ($('#colorText').value.trim() || $('#colorInput').value).toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(c)) { bgSay(false, '请输入 # 开头的 6 位颜色值，如 #1d4ed8'); return; }
+  setAppearance({ type: 'color', value: c });
+};
+$('#colorInput').oninput = () => { $('#colorText').value = $('#colorInput').value; };
+$('#colorText').oninput = () => { if (/^#[0-9a-f]{6}$/i.test($('#colorText').value)) $('#colorInput').value = $('#colorText').value; };
+$('#fileInput').onchange = async () => {
+  const f = $('#fileInput').files[0]; if (!f) return;
+  if (f.size > 4 * 1024 * 1024) { bgSay(false, '图片不能超过 4MB'); return; }
+  bgSay(true, '上传中…');
+  try {
+    const data = await new Promise((ok, err) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = err; r.readAsDataURL(f); });
+    const res = await api('/api/upload-bg', { method: 'POST', body: JSON.stringify({ name: f.name, data }) });
+    bgList.uploads = (await api('/api/backgrounds')).uploads;
+    await setAppearance({ type: 'upload', value: res.value });
+    bgSay(true, '背景已上传并应用。');
+  } catch (e) { bgSay(false, e.message); }
+  $('#fileInput').value = '';
+};
+
+/* ---------- 看板 ---------- */
 async function loadState() {
   try {
     state = await api('/api/state');
     EVENTS_CN = state.events_cn || {};
+    applyAppearance(state.appearance);
+    if (settings) settings.appearance = state.appearance;
     renderStatus(); renderGames(); renderPlayers();
     for (const ev of state.events) addFeed(ev, false);
     if (!$('#feed').children.length) $('#feed').innerHTML = '<div class="empty">暂无动态。比赛进行时，关注球员的上场、得分、助攻、失误会实时出现在这里。</div>';
   } catch (e) { $('#status').innerHTML = '<span class="dot bad"></span>' + esc(e.message); }
 }
-
 function renderStatus() {
   const s = state.status, nxt = s.next_game;
   const dot = s.last_error || s.espn_ok === false ? 'bad' : '';
@@ -173,7 +354,6 @@ function renderStatus() {
   $('#nextGame').textContent = nxt ? `下一场 ${nxt.time} ${nxt.title}` : '';
   $('#feedHint').textContent = '关注的球员有动作时会实时出现在这里';
 }
-
 function renderGames() {
   const el = $('#games');
   if (!state.games.length) { el.innerHTML = '<div class="empty">今天没有比赛</div>'; return; }
@@ -187,48 +367,48 @@ function renderGames() {
   }).join('');
   el.querySelectorAll('[data-court]').forEach(b => b.onclick = () => toggleCourt(b.dataset.court));
 }
-
 async function showCourt(gid) {
   try {
     const c = await api('/api/court?game=' + encodeURIComponent(gid));
     if (courtGame !== gid) return;
     $('#court').hidden = false;
     $('#court').innerHTML = `<div class="hint">${esc(c.game)} · ${esc(c.detail)} · ${esc(c.score)}</div>` +
-      c.sides.map(s => `<div class="side"><b>${esc(s.team)}</b>` + s.players.map(p => `<span class="p ${p.watched ? 'w' : ''}">${esc(p.name)}</span>`).join('') + '</div>').join('');
+      c.sides.map(s => `<div class="side"><b>${esc(s.team)}</b>` + s.players.map(p => `<span class="p ${p.watched ? 'w' : ''}">${avImg(p, 'sm')}${esc(p.name)}</span>`).join('') + '</div>').join('');
   } catch (e) { $('#court').innerHTML = `<span class="hint">${esc(e.message)}</span>`; }
 }
 function toggleCourt(gid) {
   if (courtGame === gid) { courtGame = null; clearInterval(courtTimer); $('#court').hidden = true; return; }
   courtGame = gid; showCourt(gid); clearInterval(courtTimer); courtTimer = setInterval(() => showCourt(gid), 20000);
 }
-
 function renderPlayers() {
   const el = $('#players');
   el.innerHTML = state.players.length
-    ? state.players.map(p => `<span class="chip">${esc(p.display)}<span>${p.events.map(e => EVENTS_CN[e] || e).join(' · ')}</span></span>`).join('')
-    : '<div class="empty">还没有关注的球员</div>';
-  $('#playersTip').textContent = state.players.length ? '提示：括号内是每位球员会提醒的事件，可在设置里调整。' : '点击右上角“设置”添加球员。';
+    ? state.players.map(p => `<span class="chip">${avImg(p, 'sm')}${esc(p.display)}<span>${p.events.map(e => EVENTS_CN[e] || e).join(' · ')}${p.min_points ? ` · ≥${p.min_points}分` : ''}</span></span>`).join('')
+    : '<div class="empty">还没有关注的球员，在下方设置里搜索添加。</div>';
+  $('#playersCount').textContent = state.players.length ? `${state.players.length} / 30 人` : '';
+  $('#playersTip').textContent = '头像与事件在每位球员旁边；可在下方“关注球员”里调整。';
 }
-
 function addFeed(ev, animate) {
   if (seen.has(ev.id)) return;
   seen.add(ev.id);
   const div = document.createElement('div');
   div.className = 'feed-item ' + (ev.kind === 'game' ? 'game' : '');
-  div.innerHTML = `<div class="fi-top"><span class="fi-title">${esc(ev.title)}</span><span class="fi-time">${hhmm(ev.ts)}</span></div>` +
-    `<div class="fi-score">${esc(ev.score || '')}${ev.clock ? '　' + esc(ev.clock) : ''}</div><div class="fi-text">${esc(ev.text || ev.body)}</div>`;
+  div.innerHTML = (ev.kind === 'event' ? avImg({ avatar_url: ev.avatar_url, avatar_fallback: ev.avatar_fallback }) : '') +
+    `<div class="fi-body"><div class="fi-top"><span class="fi-title">${esc(ev.title)}</span><span class="fi-time">${hhmm(ev.ts)}</span></div>` +
+    `<div class="fi-score">${esc(ev.score || '')}${ev.clock ? '　' + esc(ev.clock) : ''}</div><div class="fi-text">${esc(ev.text || ev.body)}</div></div>`;
   const feed = $('#feed');
   const ph = feed.querySelector('.empty'); if (ph) ph.remove();
   feed.prepend(div);
   while (feed.children.length > 150) feed.lastChild.remove();
 }
 
-/* ---------- SSE 实时推送（失败时自动回退为定时刷新） ---------- */
+/* SSE 实时推送（失败时自动回退为定时刷新） */
 function connect() {
   const es = new EventSource('/api/stream');
   es.addEventListener('event', e => addFeed(JSON.parse(e.data), true));
   es.addEventListener('games', loadState);
-  es.addEventListener('settings', () => { loadState(); if (PIN) loadSettings(); });
+  es.addEventListener('settings', () => { loadState(); if (!state || !state.pin_set || PIN) loadSettings(); });
+  es.addEventListener('appearance', e => { applyAppearance(JSON.parse(e.data)); if (settings) { settings.appearance = JSON.parse(e.data); renderBgOptions(); } });
 }
 setInterval(loadState, 20000);
 
@@ -240,47 +420,70 @@ const CHANNELS = [
   { key: 'webhook', title: '群机器人（企业微信 / 飞书 / 钉钉）', fields: [['url', 'Webhook 地址']], type: true },
   { key: 'email', title: '邮件（SMTP）', fields: [['smtp_host', 'SMTP 服务器'], ['user', '发件邮箱'], ['password', '授权码'], ['to', '收件邮箱']] },
 ];
+const SECRET = new Set(['password', 'sendkey', 'token', 'key']);
+const MINP = { 0: '不限', 1: '≥1 分', 2: '≥2 分', 3: '≥3 分' };
 
 async function unlock() {
   PIN = $('#pinInput').value.trim();
   try { await loadSettings(); sessionStorage.setItem('nbaPin', PIN); $('#pinMsg').textContent = ''; }
-  catch (e) { $('#pinMsg').textContent = state && !state.pin_set ? '服务端还没有设置访问码' : e.message; $('#pinMsg').className = 'msg err'; }
+  catch (e) { $('#pinMsg').textContent = e.message; $('#pinMsg').className = 'msg err'; }
 }
 async function loadSettings() {
   const data = await api('/api/settings');
-  settings = data; PIN && (sessionStorage.setItem('nbaPin', PIN));
+  settings = data; if (PIN) sessionStorage.setItem('nbaPin', PIN);
   $('#pinGate').hidden = true; $('#settingsForm').hidden = false;
-  $('#teamsInput').value = settings.teams.join(', ');
-  $('#pollInput').value = settings.poll_interval;
+  $('#pollInput').value = settings.poll_interval; pollHint();
   $('#optStart').checked = settings.notify_game_start; $('#optEnd').checked = settings.notify_game_end;
-  renderPlayerRows(); renderChannels();
+  renderPlayerRows(); renderChannels(); renderTeamGrid(); renderBgOptions();
+}
+function pollHint() { const v = +$('#pollInput').value; $('#pollHint').textContent = v >= 8 && v <= 120 ? '' : '请输入 8 到 120 之间的秒数'; }
+$('#pollInput').oninput = pollHint;
+function renderTeamGrid() {
+  const sel = new Set(settings.teams || []);
+  $('#teamGrid').innerHTML = TEAMS.map(t => { const on = sel.has(t.abbr); return `<label class="${on ? 'on' : ''}"><input type="checkbox" data-team="${t.abbr}" ${on ? 'checked' : ''}>${esc(t.cn)}<span class="hint">${t.abbr}</span></label>`; }).join('');
+  $('#teamGrid').querySelectorAll('input').forEach(x => x.onchange = () => {
+    const n = $('#teamGrid').querySelectorAll('input:checked').length;
+    if (n > 10) { x.checked = false; say(false, '最多选择 10 支球队'); }
+    x.closest('label').classList.toggle('on', x.checked);
+  });
 }
 function renderPlayerRows() {
   $('#playerRows').innerHTML = settings.players.map((p, i) => `<div class="prow" data-i="${i}" data-id="${esc(p.id || '')}">
-    <div class="row"><input class="pname" value="${esc(p.name)}" placeholder="ESPN 英文姓名" style="flex:1;font-weight:600">
-      <input class="alias" value="${esc((p.aliases || []).join(', '))}" placeholder="中文显示名（可选）" style="flex:1">
-      <label class="hint">只提醒 ≥</label><select class="minp">${[0, 2, 3].map(n => `<option value="${n}" ${n === (p.min_points || 0) ? 'selected' : ''}>${n ? n + ' 分' : '不限'}</option>`).join('')}</select>
+    <div class="row">${avImg(p)}<input class="pname" value="${esc(p.name)}" placeholder="ESPN 英文姓名" style="flex:1;font-weight:600;min-width:140px">
+      <select class="minp" title="最小得分分值">${[0, 1, 2, 3].map(n => `<option value="${n}" ${n === (p.min_points || 0) ? 'selected' : ''}>${MINP[n]}</option>`).join('')}</select>
       <button class="small ghost" data-del="${i}">移除</button></div>
-    <div class="checks">${Object.keys(EVENTS_CN).map(e => `<label><input type="checkbox" data-ev="${e}" ${p.events.includes(e) ? 'checked' : ''}>${EVENTS_CN[e]}</label>`).join('')}</div>
-  </div>`).join('') || '<div class="hint">还没有球员，先在下面搜索添加。</div>';
+    <div class="row" style="margin-top:6px"><span class="hint">中文别名</span><input class="alias" value="${esc((p.aliases || []).join(', '))}" placeholder="最多 5 个，用逗号分隔；通知里优先显示中文名" style="flex:1"></div>
+    <div class="checks">${Object.keys(EVENTS_CN).map(e => `<label class="${p.events.includes(e) ? 'on' : ''}"><input type="checkbox" data-ev="${e}" ${p.events.includes(e) ? 'checked' : ''}>${EVENTS_CN[e]}</label>`).join('')}</div>
+  </div>`).join('') || '<div class="hint">还没有球员，在下面搜索添加。</div>';
   $('#playerRows').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { settings.players.splice(+b.dataset.del, 1); renderPlayerRows(); });
   $('#playerRows').querySelectorAll('.pname').forEach(inp => inp.oninput = () => { inp.closest('.prow').dataset.id = ''; });  // 手动改名后不再按 ID 匹配
+  $('#playerRows').querySelectorAll('.alias').forEach(inp => inp.oninput = () => {
+    const n = inp.value.split(/[,，]/).map(s => s.trim()).filter(Boolean).length;
+    if (n > 5) { inp.value = inp.value.split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 5).join(', '); say(false, '每个球员最多 5 个中文别名'); }
+  });
+  $('#playerRows').querySelectorAll('.checks input').forEach(x => x.onchange = () => x.closest('label').classList.toggle('on', x.checked));
 }
 function renderChannels() {
   $('#channels').innerHTML = CHANNELS.map(c => {
     const ch = settings.notify[c.key] || {};
     return `<div class="prow" data-ch="${c.key}"><div class="row"><label class="hint"><input type="checkbox" data-en="${c.key}" ${ch.enabled ? 'checked' : ''}> ${c.title}</label>
       <span class="hint">${esc(c.help || '')}</span></div>
-      <div class="row">${c.fields.map(([f, label]) => `<input data-f="${f}" placeholder="${label}" value="${esc(ch[f] || '')}" style="flex:1;min-width:140px" ${f === 'password' || f === 'sendkey' || f === 'token' || f === 'key' ? 'type="password"' : ''}>`).join('')}
+      <div class="row" style="margin-top:6px">${c.fields.map(([f, label]) => `<input data-f="${f}" placeholder="${label}" value="${esc(ch[f] || '')}" style="flex:1;min-width:140px" ${SECRET.has(f) ? 'type="password"' : ''} autocomplete="new-password">`).join('')}
       ${c.type ? `<select data-f="type" style="width:110px">${['wecom', 'feishu', 'dingtalk'].map(t => `<option value="${t}" ${t === (ch.type || 'wecom') ? 'selected' : ''}>${{ wecom: '企业微信', feishu: '飞书', dingtalk: '钉钉' }[t]}</option>`).join('')}</select>` : ''}</div></div>`;
   }).join('');
 }
+document.querySelectorAll('#stabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#stabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.spane').forEach(p => p.classList.toggle('on', p.dataset.pane === b.dataset.pane));
+  if (b.dataset.pane === 'data') loadDbInfo();
+});
 function collect() {
   const players = [...document.querySelectorAll('#playerRows .prow')].map(r => ({
-    name: r.querySelector('.pname').value.trim(), id: r.dataset.id || '', aliases: r.querySelector('.alias').value.split(/[,，]/).map(s => s.trim()).filter(Boolean),
+    name: r.querySelector('.pname').value.trim(), id: r.dataset.id || '',
+    aliases: r.querySelector('.alias').value.split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 5),
     min_points: +r.querySelector('.minp').value,
     events: [...r.querySelectorAll('[data-ev]:checked')].map(x => x.dataset.ev),
-  })).filter(p => p.name);
+  })).filter(p => p.name).slice(0, 30);
   const notify = {};
   for (const c of CHANNELS) {
     const box = document.querySelector(`[data-ch="${c.key}"]`);
@@ -288,8 +491,9 @@ function collect() {
     box.querySelectorAll('[data-f]').forEach(x => { ch[x.dataset.f] = x.value.trim(); });
     notify[c.key] = ch;
   }
-  return { players, notify, teams: $('#teamsInput').value.split(/[,，]/).map(s => s.trim()).filter(Boolean),
-    poll_interval: +$('#pollInput').value || 20, notify_game_start: $('#optStart').checked, notify_game_end: $('#optEnd').checked };
+  return { players, notify, teams: [...$('#teamGrid').querySelectorAll('input:checked')].map(x => x.dataset.team).slice(0, 10),
+    poll_interval: Math.max(8, Math.min(120, +$('#pollInput').value || 20)), notify_game_start: $('#optStart').checked, notify_game_end: $('#optEnd').checked,
+    appearance: settings.appearance };
 }
 function say(ok, text) { const m = $('#saveMsg'); m.textContent = text; m.className = 'msg' + (ok ? '' : ' err'); }
 
@@ -297,36 +501,131 @@ async function doSearch() {
   const q = $('#searchInput').value.trim(); if (!q) return;
   try {
     const data = await api('/api/find?q=' + encodeURIComponent(q));
-    $('#searchResults').innerHTML = data.rows.length ? data.rows.map((r, i) => `<button class="small" data-add="${i}">${esc(r.cn || r.name)}<span class="hint"> · ${esc(r.name)} · ${esc(r.team)}</span></button>`).join(' ') : '<span class="hint">没有找到，试试英文姓氏</span>';
+    $('#searchResults').innerHTML = data.rows.length ? data.rows.map((r, i) => `<button class="small" data-add="${i}">${avImg(r, 'sm')}${esc(r.cn || r.name)}<span class="hint"> · ${esc(r.name)} · ${esc(r.team)}</span></button>`).join(' ') : '<span class="hint">没有找到，试试英文姓氏</span>';
     $('#searchResults').querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
       const r = data.rows[+b.dataset.add];
+      if (settings.players.length >= 30) { say(false, '最多关注 30 人，请先移除一些球员'); return; }
       if (!settings.players.some(p => p.name.toLowerCase() === r.name.toLowerCase() || (r.id && p.id === r.id))) {
         const cn = r.cn || (/[一-龥]/.test(q) ? q : '');
-        settings.players.push({ name: r.name, id: r.id || '', aliases: cn ? [cn] : [], events: [...(settings.default_events || ['sub_in', 'points', 'assist', 'turnover'])], min_points: 0 });
-        renderPlayerRows();
+        settings.players.push({ name: r.name, id: r.id || '', aliases: cn ? [cn] : [], events: [...(settings.default_events || ['sub_in', 'points', 'assist', 'turnover'])], min_points: 0, avatar_url: r.avatar_url, avatar_fallback: r.avatar_fallback });
+        renderPlayerRows(); say(true, `已添加 ${r.cn || r.name}，点击“保存设置”生效。`);
       }
     });
   } catch (e) { $('#searchResults').innerHTML = `<span class="hint">${esc(e.message)}</span>`; }
 }
 async function save() {
-  try { const data = await api('/api/settings', { method: 'POST', body: JSON.stringify(collect()) }); settings = data.settings; renderPlayerRows(); renderChannels(); await loadState(); say(true, '已保存，立即生效。'); }
+  try { const data = await api('/api/settings', { method: 'POST', body: JSON.stringify(collect()) }); settings = data.settings; renderPlayerRows(); renderChannels(); renderTeamGrid(); await loadState(); say(true, '已保存，立即生效。'); }
   catch (e) { say(false, e.message); }
 }
+async function loadDbInfo() {
+  try {
+    const d = await api('/api/players/status');
+    $('#dbInfo').innerHTML = `共 <b>${d.total}</b> 名球员，现役 <b>${d.active}</b> 人（含历史球员）。上次同步：${d.updated_at ? mmss(d.updated_at) : '尚未同步'}${d.stale ? '，已超过 6 小时' : ''}。<br>` +
+      `数据来源：NBA 官网球员索引 + ESPN 阵容；中文名缺失 ${d.no_cn} 人，ESPN 暂无资料 ${d.no_espn} 人。数据超过 6 小时会自动在后台同步。`;
+    $('#btnSync').disabled = d.running; $('#btnSync').textContent = d.running ? '同步中…' : '立即同步';
+    $('#syncLog').textContent = (d.log || []).slice().reverse().map(r => `${r.time}　${r.errors.length ? '失败：' + r.errors.join('；') : `成功：共 ${r.total} 人，现役 ${r.active} 人，ESPN 匹配 ${r.matched} 人`}${r.unmatched_active && r.unmatched_active.length ? `；ESPN 名单暂无：${r.unmatched_active.join(', ')}` : ''}`).join('\n') || '还没有同步记录';
+  } catch (e) { $('#dbInfo').textContent = e.message; }
+}
+$('#btnSync').onclick = async () => {
+  try { await api('/api/players/sync', { method: 'POST', body: '{}' }); say(true, '已开始同步，约 2 分钟后刷新结果。'); loadDbInfo(); }
+  catch (e) { say(false, e.message); }
+};
 
-$('#btnSettings').onclick = () => { const c = $('#settingsCard'); c.hidden = !c.hidden; if (!c.hidden && !PIN) $('#pinInput').focus(); };
 $('#btnUnlock').onclick = unlock;
+$('#btnUnlock').onkeydown = e => { if (e.key === 'Enter') unlock(); };
 $('#pinInput').onkeydown = e => { if (e.key === 'Enter') unlock(); };
 $('#btnSearch').onclick = doSearch;
 $('#searchInput').onkeydown = e => { if (e.key === 'Enter') doSearch(); };
 $('#btnSave').onclick = save;
-$('#btnLock').onclick = () => { PIN = ''; sessionStorage.removeItem('nbaPin'); $('#settingsForm').hidden = true; $('#pinGate').hidden = false; $('#pinInput').value = ''; };
 $('#btnTest').onclick = async () => { await save(); try { await api('/api/test-push', { method: 'POST', body: '{}' }); say(true, '测试通知已发送，请查看手机或邮箱。'); } catch (e) { say(false, e.message); } };
-$('#btnPin').onclick = async () => { try { await api('/api/pin', { method: 'POST', body: JSON.stringify({ pin: $('#pinNew').value.trim() }) }); PIN = $('#pinNew').value.trim(); sessionStorage.setItem('nbaPin', PIN); $('#pinNew').value = ''; say(true, '访问码已修改。'); } catch (e) { say(false, e.message); } };
+$('#btnPin').onclick = async () => { const pin = $('#pinNew').value.trim(); if (pin.length < 4) { say(false, '访问码至少 4 位'); return; } try { await api('/api/pin', { method: 'POST', body: JSON.stringify({ pin }) }); PIN = pin; sessionStorage.setItem('nbaPin', PIN); $('#pinNew').value = ''; say(true, '访问码已设置，修改设置需要先输入访问码。'); } catch (e) { say(false, e.message); } };
+$('#btnPinClear').onclick = async () => { try { await api('/api/pin', { method: 'POST', body: JSON.stringify({ pin: '' }) }); say(true, '访问码已取消，所有人都可以直接修改设置。'); } catch (e) { say(false, e.message); } };
 $('#btnExport').onclick = async () => { const data = await api('/api/export'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = 'nba-watch-config.json'; a.click(); };
 $('#btnImport').onclick = async () => { try { const data = JSON.parse($('#importText').value); await api('/api/import', { method: 'POST', body: JSON.stringify(data) }); await loadSettings(); await loadState(); say(true, '配置已导入。'); } catch (e) { say(false, '导入失败：' + e.message); } };
 
-loadState().then(connect);
-if (location.hash === '#settings') $('#btnSettings').click();
+/* ---------- 球员库 ---------- */
+let libTimer = null;
+async function loadLib() {
+  const q = lib.q, team = lib.team, retired = lib.retired, page = lib.page;
+  try {
+    const d = await api(`/api/players?q=${encodeURIComponent(q)}&team=${encodeURIComponent(team)}&retired=${retired ? 1 : 0}&page=${page}&size=${lib.size}`);
+    if (q !== lib.q || team !== lib.team || retired !== lib.retired || page !== lib.page) return;  // 已有更新的请求，丢弃旧结果
+    lib.pages = d.pages; lib.total = d.total;
+    if (!TEAMS.length) { TEAMS = d.teams; fillTeamSelects(); }
+    $('#libCount').textContent = `共 ${d.total} 人`;
+    $('#libGrid').innerHTML = d.players.map(p => `<div class="pcard" data-key="${esc(p.key)}" title="点击查看详情">
+      ${avImg(p)}<div class="n">${esc(p.name_cn || p.name_en)}</div><div class="e">${esc(p.name_en)}</div>
+      <div class="t">${esc(p.team_name_cn || p.team_abbreviation)}${p.jersey_number ? ' · #' + esc(p.jersey_number) : ''}${p.position ? ' · ' + esc(p.position) : ''}</div></div>`).join('')
+      || '<div class="empty">没有符合条件的球员</div>';
+    $('#libGrid').querySelectorAll('[data-key]').forEach(c => c.onclick = () => showDetail(c.dataset.key));
+    $('#pgInfo').textContent = d.total ? `第 ${d.page} / ${d.pages} 页` : '0 / 0';
+    $('#pgPrev').disabled = d.page <= 1; $('#pgNext').disabled = d.page >= d.pages;
+  } catch (e) { $('#libCount').textContent = e.message; }
+}
+function fillTeamSelects() {
+  $('#libTeam').innerHTML = '<option value="">全部球队</option>' + TEAMS.map(t => `<option value="${t.abbr}" ${t.abbr === lib.team ? 'selected' : ''}>${t.cn} ${t.abbr}</option>`).join('');
+  if (settings) renderTeamGrid();
+}
+$('#libQ').oninput = () => { lib.q = $('#libQ').value.trim(); lib.page = 1; clearTimeout(libTimer); libTimer = setTimeout(loadLib, 300); };
+$('#libTeam').onchange = () => { lib.team = $('#libTeam').value; lib.page = 1; loadLib(); };
+$('#libRetired').onchange = () => { lib.retired = $('#libRetired').checked; lib.page = 1; loadLib(); };
+$('#pgPrev').onclick = () => { if (lib.page > 1) { lib.page--; loadLib(); } };
+$('#pgNext').onclick = () => { if (lib.page < lib.pages) { lib.page++; loadLib(); } };
+
+async function showDetail(key) {
+  const box = $('#detailBox');
+  $('#detail').hidden = false;
+  box.innerHTML = '<div class="empty">读取中…</div>';
+  try {
+    const p = await api('/api/players/' + encodeURIComponent(key));
+    const years = p.year_first ? `${p.year_first}–${p.year_last || '至今'}` : '—';
+    box.innerHTML = `<button class="small ghost modal-close" id="dClose">关闭 ✕</button>
+      <div class="detail-head">${avImg({ avatar_url: p.avatar_url_hd || p.avatar_url, avatar_fallback: p.avatar_fallback }, 'lg').replace('loading="lazy"', '')}
+        <div><h2>${esc(p.name_cn || p.name_en)}</h2><div class="e">${esc(p.name_en)}</div>
+          <div style="margin-top:6px"><span class="badge ${p.is_active ? 'live' : 'post'}">${p.is_active ? '现役' : '历史球员'}</span> <span class="hint">${years}</span></div>
+          <div class="row" style="margin-top:10px"><button class="primary small" id="dWatch" ${p.watched || !p.espn_id ? 'disabled' : ''}>${p.watched ? '已关注' : p.espn_id ? '加入关注' : '暂无法关注（ESPN 名单中没有）'}</button></div>
+        </div></div>
+      <dl class="dl">
+        <div><dt>球队</dt><dd>${esc(p.team_name_cn || '—')} <span class="hint">${esc(p.team_name_en || '')}</span></dd></div>
+        <div><dt>球衣号码</dt><dd>${p.jersey_number ? '#' + esc(p.jersey_number) : '—'}</dd></div>
+        <div><dt>场上位置</dt><dd>${esc(p.position || '—')}</dd></div>
+        <div><dt>身高</dt><dd>${esc(p.height || '—')}</dd></div>
+        <div><dt>体重</dt><dd>${esc(p.weight || '—')}</dd></div>
+        <div><dt>出生日期</dt><dd>${esc(p.birth_date || '—')}</dd></div>
+        <div><dt>国籍</dt><dd>${esc(p.country || '—')}</dd></div>
+        <div><dt>NBA 球员 ID</dt><dd>${esc(p.player_id || '—')}${p.pending ? ' <span class="hint">（NBA 索引暂未收录）</span>' : ''}</dd></div>
+      </dl>
+      <p class="tip">资料更新于 ${esc(p.updated_at || '—')}。头像来自 NBA 官方图库，公开可访问不代表获得商业使用授权。</p>`;
+    $('#dClose').onclick = closeDetail;
+    $('#dWatch').onclick = () => {
+      if (settings.players.length >= 30) { say(false, '最多关注 30 人'); return; }
+      settings.players.push({ name: p.name_en, id: p.espn_id, aliases: p.name_cn ? [p.name_cn] : [], events: [...(settings.default_events || ['sub_in', 'points', 'assist', 'turnover'])], min_points: 0, avatar_url: p.avatar_url, avatar_fallback: p.avatar_fallback });
+      renderPlayerRows(); closeDetail();
+      document.querySelector('nav.tabs [data-view="home"]').click();
+      say(true, `已添加 ${p.name_cn || p.name_en}，点击“保存设置”生效。`);
+    };
+  } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+function closeDetail() { $('#detail').hidden = true; }
+$('#detail').onclick = e => { if (e.target === $('#detail')) closeDetail(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
+
+/* ---------- 启动 ---------- */
+async function boot() {
+  api('/api/backgrounds').then(d => { bgList = d; if (settings) renderBgOptions(); }).catch(() => {});
+  await loadState();
+  if (state) {
+    if (state.pin_set && !PIN) { $('#pinGate').hidden = false; $('#settingsForm').hidden = true; $('#pinInput').focus(); }
+    else { try { await loadSettings(); } catch (e) { $('#pinGate').hidden = false; $('#settingsForm').hidden = true; } }
+  }
+  connect();
+  // 支持直接打开某个视图：#players 球员库，#pane=look / game / push / data 打开对应设置页
+  const h = location.hash.replace('#', '');
+  if (h === 'players') document.querySelector('nav.tabs [data-view="players"]').click();
+  const pane = (h.match(/^pane=(\w+)$/) || [])[1];
+  if (pane && document.querySelector(`#stabs [data-pane="${pane}"]`)) document.querySelector(`#stabs [data-pane="${pane}"]`).click();
+}
+boot();
 </script>
 </body>
 </html>
