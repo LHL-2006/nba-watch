@@ -97,7 +97,7 @@ def clean_appearance(raw):
 
 def default_settings():
     s = {k: json.loads(json.dumps(v)) for k, v in nw.DEFAULT_CONFIG.items() if not k.startswith("_")}
-    s["notify"]["toast"] = False
+    s["notify"]["toast"] = sys.platform == "win32"  # 本机 Windows 弹窗；线上服务器没有桌面，运行时会自动忽略
     s["appearance"] = default_appearance()
     return s
 
@@ -129,7 +129,10 @@ def clean_settings(raw, base):
     notify = json.loads(json.dumps(s["notify"]))
     new = raw.get("notify") or {}
     for key, ch in notify.items():
-        if key == "toast":
+        src = new.get(key) or {}
+        if key == "toast":  # 本机 Windows 弹窗；网页提交 {"enabled": true/false}，导出文件里是 true/false
+            t = src if isinstance(src, dict) else {"enabled": src}
+            notify["toast"] = bool(t.get("enabled", ch))
             continue
         if not isinstance(ch, dict):
             continue
@@ -144,7 +147,6 @@ def clean_settings(raw, base):
             ch["type"] = src.get("type", ch.get("type", "wecom"))
         if key == "email":
             ch["port"] = int(ch.get("port") or 465)
-    notify["toast"] = False
     unmask_secrets(notify, s["notify"])
     s["notify"] = notify
     s["appearance"] = clean_appearance(raw.get("appearance"))
@@ -168,6 +170,8 @@ class Store:
         self.settings = self._load(SETTINGS_PATH, default_settings())
         if "appearance" not in self.settings:
             self.settings["appearance"] = default_appearance()
+        if "toast" not in self.settings["notify"]:
+            self.settings["notify"]["toast"] = sys.platform == "win32"
         if os.environ.get("NBAWATCH_PIN"):
             self._set_pin(os.environ["NBAWATCH_PIN"])
         self._save(SETTINGS_PATH, self.settings)
@@ -318,7 +322,8 @@ class Monitor(threading.Thread):
 
     def reload(self):
         s = self.store.settings
-        self.notifier.cfg = s
+        notify = dict(s["notify"], toast=bool(s["notify"].get("toast")) and sys.platform == "win32")
+        self.notifier.cfg = dict(s, notify=notify)
         nw.load_roster(fetch=False)  # 加载已缓存的名单，关注球员可据此补全 ESPN 球员 ID
         self.watchers = nw.load_watchers(s)
         for g in self.games.values():
@@ -548,7 +553,8 @@ class Handler(BaseHTTPRequestHandler):
         return {"players": players, "teams": s["teams"], "default_events": s["default_events"],
                 "poll_interval": s["poll_interval"], "scoreboard_interval": s["scoreboard_interval"],
                 "notify_game_start": s["notify_game_start"], "notify_game_end": s["notify_game_end"],
-                "notify": mask_secrets(s["notify"]), "appearance": s.get("appearance") or default_appearance(),
+                "notify": dict(mask_secrets(s["notify"]), toast={"enabled": bool(s["notify"].get("toast"))}),
+                "appearance": s.get("appearance") or default_appearance(),
                 "pin_set": self.store.pin_required()}
 
     def _state(self):

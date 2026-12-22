@@ -19,7 +19,7 @@
     background: linear-gradient(rgba(15,17,21,.72), rgba(15,17,21,.86)); }
   body[data-bg="color"] #bgOverlay { background: linear-gradient(rgba(10,12,16,.5), rgba(10,12,16,.72)); }
   body[data-bg="logo"] #bgLayer::after { content: ""; position: absolute; inset: 0;
-    background: url("/bg/nba-logo.png") center / 72vmin no-repeat; opacity: .12; }
+    background: url("/bg/nba-logo.png") center / min(56vmin, 520px) no-repeat; opacity: .1; }
   header.top { display: flex; align-items: center; gap: 14px; padding: 12px 22px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: rgba(15,17,21,.86); backdrop-filter: blur(10px); z-index: 5; }
   .brand { font-size: 18px; font-weight: 700; white-space: nowrap; }
   .brand .sub { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 10px; }
@@ -92,13 +92,14 @@
   .results button { display: inline-flex; align-items: center; gap: 8px; }
   .msg { font-size: 13px; margin-top: 8px; color: var(--ok); }
   .msg.err { color: var(--live); }
+  .savebar { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
   .stab { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
   .stab button { background: transparent; border-color: transparent; color: var(--muted); padding: 6px 12px; }
   .stab button.on { color: var(--text); border-color: var(--line); background: rgba(249,115,22,.12); }
   .spane { display: none; }
   .spane.on { display: block; }
-  .teamgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 6px; margin: 6px 0 10px; }
-  .teamgrid label { font-size: 13px; background: rgba(18,21,27,.8); padding: 4px 8px; border-radius: 6px; color: var(--muted); cursor: pointer; display: flex; gap: 6px; align-items: center; }
+  .teamgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; margin: 6px 0 10px; }
+  .teamgrid label { font-size: 13px; background: rgba(18,21,27,.8); padding: 4px 8px; border-radius: 6px; color: var(--muted); cursor: pointer; display: flex; gap: 6px; align-items: center; justify-content: center; white-space: nowrap; }
   .teamgrid label.on { color: var(--accent2); box-shadow: inset 0 0 0 1px rgba(249,115,22,.5); }
   /* 外观 */
   .bgopts { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
@@ -188,6 +189,7 @@
           <div id="playerRows"></div>
           <div class="row"><input id="searchInput" placeholder="搜索球员，如 东契奇 / Curry" style="flex:1"><button class="small" id="btnSearch">搜索</button></div>
           <div class="results" id="searchResults"></div>
+          <div class="row savebar"><button class="primary js-save">保存设置</button><span class="hint">添加或修改球员后点击保存，立即生效</span></div>
         </div>
 
         <div class="spane" data-pane="game">
@@ -198,12 +200,20 @@
             <label class="hint"><input type="checkbox" id="optStart"> 比赛开始提醒</label>
             <label class="hint"><input type="checkbox" id="optEnd"> 比赛结束提醒</label>
           </div>
+          <div class="row savebar"><button class="primary js-save">保存设置</button></div>
         </div>
 
         <div class="spane" data-pane="push">
           <p class="tip" style="margin-top:0">网页关闭后靠这些渠道收到提醒，可以同时开启多个。密钥只保存在服务端，保存后不再回显。</p>
           <div id="channels"></div>
-          <button class="small" id="btnTest">发送测试通知</button>
+          <div class="prow" id="browserBox">
+            <div class="row"><label class="hint"><input type="checkbox" id="optBrowserNotify"> 浏览器桌面通知</label>
+              <label class="hint"><input type="checkbox" id="optSound"> 提示音</label>
+              <button class="small" id="btnBrowserTest">试一下</button></div>
+            <p class="tip" style="margin:6px 0 0">网页开着时，由浏览器在这台电脑（或手机）上弹窗并响铃。这两项保存在当前浏览器里，不需要点“保存设置”。</p>
+            <p class="msg" id="browserMsg"></p>
+          </div>
+          <div class="row"><button class="small" id="btnTest">发送测试通知</button><span class="hint">测试前会先保存上面的渠道设置</span></div>
         </div>
 
         <div class="spane" data-pane="look">
@@ -219,7 +229,7 @@
           <div class="hint" id="dbInfo">读取中…</div>
           <details style="margin-top:8px"><summary>同步记录（成功与失败都会记录）</summary><div class="logbox" id="syncLog" style="margin-top:6px"></div></details>
           <div class="ch" style="border-top:1px dashed var(--line); padding-top:12px; margin-top:12px">
-            <div class="row"><button class="primary" id="btnSave">保存设置</button><button id="btnExport">导出配置</button></div>
+            <div class="row"><button id="btnExport">导出配置</button></div>
             <details style="margin-top:10px"><summary>导入配置（重新发布后可粘贴之前导出的内容恢复）</summary>
               <div class="row" style="margin-top:8px"><textarea id="importText" rows="4" style="flex:1" placeholder="粘贴导出的 JSON"></textarea><button class="small" id="btnImport">导入</button></div>
             </details>
@@ -229,8 +239,8 @@
               <div class="row"><input id="pinNew" type="password" placeholder="新的访问码（至少 4 位）" style="flex:1" autocomplete="new-password"><button class="small" id="btnPin">修改访问码</button><button class="small ghost" id="btnPinClear">取消访问码</button></div></div>
           </div>
         </div>
-        <p class="msg" id="saveMsg"></p>
       </div>
+      <div class="row savebar" style="margin-top:12px"><button class="primary js-save">保存设置</button><span class="hint">保存所有标签页里的修改</span><span class="msg" id="saveMsg" style="margin:0"></span></div>
     </div>
   </aside>
 </main>
@@ -388,6 +398,7 @@ function renderPlayers() {
   $('#playersCount').textContent = state.players.length ? `${state.players.length} / 30 人` : '';
   $('#playersTip').textContent = '头像与事件在每位球员旁边；可在下方“关注球员”里调整。';
 }
+const seenBefore = id => seen.has(id);
 function addFeed(ev, animate) {
   if (seen.has(ev.id)) return;
   seen.add(ev.id);
@@ -405,15 +416,48 @@ function addFeed(ev, animate) {
 /* SSE 实时推送（失败时自动回退为定时刷新） */
 function connect() {
   const es = new EventSource('/api/stream');
-  es.addEventListener('event', e => addFeed(JSON.parse(e.data), true));
+  es.addEventListener('event', e => { const ev = JSON.parse(e.data); if (!seen.has(ev.id)) browserAlert(ev.title, ((ev.score || '') + ' ' + (ev.text || ev.body || '')).trim()); addFeed(ev, true); });
   es.addEventListener('games', loadState);
   es.addEventListener('settings', () => { loadState(); if (!state || !state.pin_set || PIN) loadSettings(); });
   es.addEventListener('appearance', e => { applyAppearance(JSON.parse(e.data)); if (settings) { settings.appearance = JSON.parse(e.data); renderBgOptions(); } });
 }
 setInterval(loadState, 20000);
 
+/* ---------- 浏览器桌面通知与提示音（保存在当前浏览器） ---------- */
+const LS = { notify: 'nbaBrowserNotify', sound: 'nbaSound' };
+function beep() {
+  try {
+    const ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    [660, 880].forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = f; o.start(ctx.currentTime + i * 0.16); g.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.16);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + i * 0.16 + 0.02); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.16 + 0.15); o.stop(ctx.currentTime + i * 0.16 + 0.16); });
+  } catch (e) { /* 浏览器不支持声音时忽略 */ }
+}
+function browserAlert(title, body) {
+  try {
+    if (localStorage.getItem(LS.notify) === '1' && 'Notification' in window && Notification.permission === 'granted') new Notification(title, { body, tag: 'nba-watch', renotify: true });
+    if (localStorage.getItem(LS.sound) === '1') beep();
+  } catch (e) { /* 通知失败不影响页面 */ }
+}
+function renderBrowserBox() {
+  $('#optBrowserNotify').checked = localStorage.getItem(LS.notify) === '1';
+  $('#optSound').checked = localStorage.getItem(LS.sound) === '1';
+}
+$('#optBrowserNotify').onchange = async () => {
+  const box = $('#optBrowserNotify'), msg = $('#browserMsg');
+  if (!box.checked) { localStorage.setItem(LS.notify, '0'); msg.textContent = ''; return; }
+  if (!('Notification' in window)) { box.checked = false; msg.textContent = '这个浏览器不支持桌面通知。'; return; }
+  const p = await Notification.requestPermission();
+  if (p === 'granted') { localStorage.setItem(LS.notify, '1'); msg.textContent = '已开启，有事件时浏览器会弹窗。'; }
+  else { box.checked = false; localStorage.setItem(LS.notify, '0'); msg.textContent = p === 'denied' ? '浏览器已禁止本站通知，请在地址栏的网站设置里允许“通知”。' : '没有获得通知权限，未开启。'; }
+};
+$('#optSound').onchange = () => { localStorage.setItem(LS.sound, $('#optSound').checked ? '1' : '0'); if ($('#optSound').checked) beep(); };
+$('#btnBrowserTest').onclick = () => browserAlert('🏀 NBA Watch 测试', '库里 得到 2 分');
+renderBrowserBox();
+
 /* ---------- 设置 ---------- */
 const CHANNELS = [
+  { key: 'toast', title: '本机 Windows 弹窗（带提示音）', fields: [], help: '只在电脑上直接运行本程序时有效；线上版没有桌面，不会弹窗' },
   { key: 'serverchan', title: 'Server酱（微信）', fields: [['sendkey', 'SendKey']], help: 'sct.ftqq.com 微信扫码登录后获得' },
   { key: 'pushplus', title: 'PushPlus（微信）', fields: [['token', 'Token']], help: 'pushplus.plus 微信登录后获得' },
   { key: 'bark', title: 'Bark（iPhone）', fields: [['key', '设备 Key']], help: 'Bark App 首页的设备码' },
@@ -536,8 +580,8 @@ $('#btnUnlock').onkeydown = e => { if (e.key === 'Enter') unlock(); };
 $('#pinInput').onkeydown = e => { if (e.key === 'Enter') unlock(); };
 $('#btnSearch').onclick = doSearch;
 $('#searchInput').onkeydown = e => { if (e.key === 'Enter') doSearch(); };
-$('#btnSave').onclick = save;
-$('#btnTest').onclick = async () => { await save(); try { await api('/api/test-push', { method: 'POST', body: '{}' }); say(true, '测试通知已发送，请查看手机或邮箱。'); } catch (e) { say(false, e.message); } };
+document.querySelectorAll('.js-save').forEach(b => b.onclick = save);
+$('#btnTest').onclick = async () => { await save(); try { await api('/api/test-push', { method: 'POST', body: '{}' }); browserAlert('🏀 NBA Watch 测试', '推送测试成功。'); say(true, '测试通知已发送：本机弹窗、浏览器通知请立即查看，手机或邮箱渠道请稍候。'); } catch (e) { say(false, e.message); } };
 $('#btnPin').onclick = async () => { const pin = $('#pinNew').value.trim(); if (pin.length < 4) { say(false, '访问码至少 4 位'); return; } try { await api('/api/pin', { method: 'POST', body: JSON.stringify({ pin }) }); PIN = pin; sessionStorage.setItem('nbaPin', PIN); $('#pinNew').value = ''; say(true, '访问码已设置，修改设置需要先输入访问码。'); } catch (e) { say(false, e.message); } };
 $('#btnPinClear').onclick = async () => { try { await api('/api/pin', { method: 'POST', body: JSON.stringify({ pin: '' }) }); say(true, '访问码已取消，所有人都可以直接修改设置。'); } catch (e) { say(false, e.message); } };
 $('#btnExport').onclick = async () => { const data = await api('/api/export'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = 'nba-watch-config.json'; a.click(); };
@@ -612,6 +656,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(
 
 /* ---------- 启动 ---------- */
 async function boot() {
+  api('/api/players?size=1').then(d => { TEAMS = d.teams; fillTeamSelects(); }).catch(() => {});  // 球队筛选和球员库共用球队列表
   api('/api/backgrounds').then(d => { bgList = d; if (settings) renderBgOptions(); }).catch(() => {});
   await loadState();
   if (state) {
